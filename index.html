@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Traffic Monitor</title>
+  <link rel="stylesheet" href="/style.css" />
+  <!-- Socket.IO -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+</head>
+<body>
+<div id="app">
+
+  <!-- ══════════════════════════════════════════════════════════════
+       HEADER
+       ══════════════════════════════════════════════════════════ -->
+  <header class="header">
+    <div class="header-left">
+      <div class="logo-icon">🚦</div>
+      <div class="header-title">
+        <h1>Smart Traffic Monitor</h1>
+        <p>MAC: {{ mac }} &nbsp;|&nbsp; Broker: {{ broker }}</p>
+      </div>
+    </div>
+    <div class="header-right">
+      <!-- Clock -->
+      <div class="clock-display" id="clock">--/--/----  --:--:--</div>
+
+      <!-- Power -->
+      <div class="power-display">
+        <span class="power-icon">⚡</span>
+        <span class="power-value" id="power-value">0.0</span>
+        <span class="power-unit">W</span>
+      </div>
+
+      <!-- MQTT status -->
+      <div class="mqtt-badge">
+        <div class="mqtt-dot" id="mqtt-dot"></div>
+        <span id="mqtt-label">MQTT</span>
+      </div>
+
+      <!-- Theme toggle -->
+      <button class="theme-btn" id="theme-btn" onclick="toggleTheme()">
+        <span class="theme-icon">🌙</span>
+        <span class="theme-label">Tối</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       CONTROL BAR
+       ══════════════════════════════════════════════════════════ -->
+  <div class="control-bar">
+
+    <!-- Mode toggle -->
+    <div class="panel mode-panel">
+      <div class="panel-title">Chế độ điều khiển</div>
+      <div class="mode-toggle">
+        <button class="mode-btn active" data-mode="manual" onclick="setMode('manual')">
+          ⚙ Manual
+        </button>
+        <button class="mode-btn" data-mode="auto" onclick="setMode('auto')">
+          🤖 Auto AI
+        </button>
+      </div>
+    </div>
+
+    <!-- System status -->
+    <div class="panel status-panel">
+      <div class="panel-title">Trạng thái hệ thống</div>
+      <div class="status-display">
+        <div class="status-indicator" id="status-dot"></div>
+        <span id="status-text">Hoạt động bình thường</span>
+      </div>
+    </div>
+
+    <!-- Action buttons (Manual only) -->
+    <div class="panel actions-panel manual-only auto-blur">
+      <div class="panel-title">Điều khiển thủ công</div>
+      <div class="action-buttons">
+
+        <!-- Button 1: Pedestrian 1-3 -->
+        <button class="action-btn ped-13"
+                id="btn-1"
+                onclick="pressAction(1, this)"
+                title="Người đi bộ xin qua đường tại làn 1-3">
+          <span class="btn-icon">🚶</span>
+          <span class="btn-label">Người<br>Làn 1-3</span>
+        </button>
+
+        <!-- Button 2: Pedestrian 2-4 -->
+        <button class="action-btn ped-24"
+                id="btn-2"
+                onclick="pressAction(2, this)"
+                title="Người đi bộ xin qua đường tại làn 2-4">
+          <span class="btn-icon">🚶</span>
+          <span class="btn-label">Người<br>Làn 2-4</span>
+        </button>
+
+        <!-- Button 3: Priority lane 1-3 -->
+        <button class="action-btn priority-13"
+                id="btn-3"
+                onclick="pressAction(3, this)"
+                title="Ưu tiên làn đường chiều dọc (Góc 1 & 3)">
+          <span class="btn-icon">↕</span>
+          <span class="btn-label">Ưu tiên<br>Làn 1-3</span>
+        </button>
+
+        <!-- Button 4: Priority lane 2-4 -->
+        <button class="action-btn priority-24"
+                id="btn-4"
+                onclick="pressAction(4, this)"
+                title="Ưu tiên làn đường chiều ngang (Góc 2 & 4)">
+          <span class="btn-icon">↔</span>
+          <span class="btn-label">Ưu tiên<br>Làn 2-4</span>
+        </button>
+
+        <!-- Button 5: Night blink -->
+        <button class="action-btn night-blink"
+                id="btn-5"
+                onclick="pressAction(5, this)"
+                title="Mô phỏng đèn vàng nhấp nháy ban đêm (cả 4 hướng)">
+          <span class="btn-icon">🌙</span>
+          <span class="btn-label">Đèn vàng<br>Ban đêm</span>
+        </button>
+
+      </div>
+    </div>
+
+  </div><!-- /.control-bar -->
+
+  <!-- ══════════════════════════════════════════════════════════════
+       4-CORNER GRID
+       ══════════════════════════════════════════════════════════ -->
+  <div class="corners-grid">
+
+    <!-- MACRO: corner card repeated 4 times -->
+    {% set corners = [
+      (1, 'Bắc', 'North', '⬆'),
+      (2, 'Tây', 'West',  '⬅'),
+      (3, 'Nam', 'South', '⬇'),
+      (4, 'Đông', 'East', '➡'),
+    ] %}
+
+    {% for (cid, dir_vi, dir_en, arrow) in corners %}
+    <div class="corner-card" id="corner-card-{{ cid }}">
+
+      <!-- Corner header -->
+      <div class="corner-header">
+        <div class="corner-id">
+          <span class="corner-badge">GÓC {{ cid }}</span>
+          <span class="corner-direction">{{ arrow }} {{ dir_vi }} ({{ dir_en }})</span>
+        </div>
+      </div>
+
+      <!-- Corner body -->
+      <div class="corner-body">
+
+        <!-- Left: Traffic Light + Countdown -->
+        <div class="traffic-light-widget">
+          <div class="traffic-light">
+            <div class="light-bulb red-off"    id="bulb-{{ cid }}-red"></div>
+            <div class="light-bulb yellow-off" id="bulb-{{ cid }}-yellow"></div>
+            <div class="light-bulb green-off"  id="bulb-{{ cid }}-green"></div>
+          </div>
+          <div class="countdown-badge" id="countdown-{{ cid }}" data-state="">--</div>
+        </div>
+
+        <!-- Right: Camera + Stats + Config -->
+        <div class="corner-info">
+
+          <!-- Camera frame -->
+          <div class="camera-frame" id="cam-frame-{{ cid }}">
+            <div class="camera-placeholder">
+              <span class="cam-icon">📷</span>
+              <span>Chờ tín hiệu…</span>
+              <span style="font-size:0.58rem; color:var(--text-muted)">Góc {{ cid }} — {{ dir_vi }}</span>
+            </div>
+            <img class="camera-img" id="cam-img-{{ cid }}" alt="Góc {{ cid }}" />
+            <div class="camera-overlay">
+              <span class="camera-timestamp" id="cam-ts-{{ cid }}">--/--/---- --:--:--</span>
+            </div>
+          </div>
+
+          <!-- Stats -->
+          <div class="stats-row">
+            <div class="stat-box">
+              <div class="stat-label">Phương tiện</div>
+              <div class="stat-value" id="vehicle-count-{{ cid }}">--</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Mật độ</div>
+              <div class="stat-value">
+                <span class="density-badge unknown" id="density-{{ cid }}">
+                  <span>●</span> N/A
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Countdown config (Manual only) -->
+          <div class="corner-config manual-only auto-blur">
+            <div class="config-group">
+              <span class="config-label green">Xanh</span>
+              <input class="config-input green-input"
+                     type="number" min="1" max="999"
+                     id="green-{{ cid }}"
+                     value="{{ 13 if cid in [1,3] else 13 }}"
+                     placeholder="13" />
+              <span class="config-label" style="color:var(--text-muted)">s</span>
+            </div>
+            <div class="config-group">
+              <span class="config-label red">Đỏ</span>
+              <input class="config-input red-input"
+                     type="number" min="1" max="999"
+                     id="red-{{ cid }}"
+                     value="15"
+                     placeholder="15" />
+              <span class="config-label" style="color:var(--text-muted)">s</span>
+            </div>
+            <button class="send-btn"
+                    id="send-btn-{{ cid }}"
+                    onclick="sendCornerConfig({{ cid }})">
+              ↑ Gửi
+            </button>
+          </div>
+
+        </div><!-- /.corner-info -->
+      </div><!-- /.corner-body -->
+    </div><!-- /.corner-card -->
+    {% endfor %}
+
+  </div><!-- /.corners-grid -->
+
+</div><!-- /#app -->
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<!-- Main script -->
+<script src="/script.js"></script>
+<script>
+  // Inline: attach Enter key to config inputs
+  document.querySelectorAll('.config-input').forEach(input => {
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        const cid = input.id.split('-')[1];
+        sendCornerConfig(parseInt(cid));
+      }
+    });
+  });
+
+  // Show keyboard shortcut hint
+  setTimeout(() => {
+    toast('Tip: Ctrl+D bật Demo mode | Ctrl+T đổi theme', 'info');
+  }, 1500);
+</script>
+</body>
+</html>

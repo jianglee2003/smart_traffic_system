@@ -1,0 +1,6 @@
+flask>=3.0.0
+flask-socketio>=5.3.6
+paho-mqtt>=2.0.0
+opencv-python>=4.9.0
+ultralytics>=8.3.0        # YOLOv11 (yolo11n.pt tự download khi chạy lần đầu)
+eventlet>=0.35.0           # async backend cho Flask-SocketIO
